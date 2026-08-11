@@ -1,0 +1,88 @@
+# ElytraArmored configuration
+
+anvil:
+  # Combine a chestplate and an elytra by placing both in an anvil.
+  enabled: true
+
+  # Experience levels charged for the combination.
+  level-cost: 4
+
+  # Vanilla anvils treat the left slot as the base item. With this on, chestplate-then-elytra
+  # and elytra-then-chestplate both work. Turn off to require the chestplate on the left.
+  allow-reverse-order: true
+
+grindstone:
+  # Split an armored elytra back into its two items by placing it in a grindstone.
+  # Both items are returned; the grindstone's single output slot shows the chestplate,
+  # and the elytra goes straight to your inventory when you take it.
+  enabled: true
+
+  # What durability the elytra comes back with:
+  #   preserved    - exactly as it went in
+  #   proportional - worn to the same percentage as the combined chestplate
+  #
+  # While combined, flying wears the chestplate's durability bar, not the elytra's. With
+  # 'preserved' that means combining is a way to keep an elytra in stasis. 'proportional'
+  # closes that off. Neither can destroy the elytra; it stops one point short.
+  elytra-durability: preserved
+
+compatibility:
+  # Recognise armored elytras made by OTHER implementations (Teak's Tweaks, Vanilla Tweaks,
+  # the pim16aap2 plugin, datapacks, ...) and rebuild them as this plugin's version. This is
+  # what lets you switch the feature off in the other plugin without anyone losing an item.
+  #
+  # Conversion builds a fresh chestplate and a fresh elytra, so the other plugin's attribute
+  # modifiers and bookkeeping are dropped -- the armor value now comes from a real chestplate
+  # and none of that is needed. Durability, enchantments and custom name are carried over.
+
+  # Convert anything found in a player's inventory when they log in.
+  convert-on-join: true
+  # Convert items that turn up later, out of a shulker box, ender chest or trade.
+  convert-on-click: true
+
+  # HOW TO WRITE A RULE
+  # There is no reliable published documentation of how each implementation marks its items,
+  # so read it off a real one instead of guessing:
+  #
+  #   1. Hold a legacy armored elytra.
+  #   2. Run /elytraarmored inspect
+  #   3. The output lists every value a rule can match on, labelled with the option name.
+  #   4. Copy the distinctive ones into a rule below and /elytraarmored reload.
+  #   5. Hold the item and run inspect again -- it now reports which rule matched.
+  #
+  # Every condition you set must match. Conditions you leave out are ignored. A rule with no
+  # conditions at all is refused, since it would convert every plain elytra on the server.
+  #
+  # Because each rule names the chestplate it produces, write one rule per tier, distinguished
+  # by whatever the implementation varies (custom model data, name, or lore).
+  rules: {}
+
+  # Example -- the option names are correct, but the VALUES are placeholders. Verify them with
+  # /elytraarmored inspect before using this; do not copy it in blind.
+  #
+  # rules:
+  #   teaks-netherite:
+  #     material: ELYTRA
+  #     pdc-keys: ['teakstweaks:armored_elytra']
+  #     name-contains: 'Netherite'
+  #     chestplate: netherite_chestplate
+  #     transfer-enchantments: true
+  #     chestplate-durability: full        # or 'proportional' to carry the wear across
+  #   teaks-diamond:
+  #     material: ELYTRA
+  #     pdc-keys: ['teakstweaks:armored_elytra']
+  #     name-contains: 'Diamond'
+  #     chestplate: diamond_chestplate
+
+lore:
+  # A flavour line added to the combined item's tooltip, and removed again when it's split.
+  enabled: true
+  text: 'Elytra Installed'
+
+  # Any Minecraft colour name: gold, aqua, light_purple, red, yellow, green, gray, etc.
+  # An unrecognised name falls back to gold rather than failing to load.
+  color: gold
+
+# Which chestplates may be combined. Leave empty to allow all of them.
+# Example: [netherite_chestplate, diamond_chestplate]
+allowed-chestplates: []

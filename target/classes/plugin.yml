@@ -1,0 +1,22 @@
+name: ElytraArmored
+version: '1.0.0'
+main: com.example.elytraarmored.ElytraArmoredPlugin
+api-version: '26.1'
+folia-supported: false
+author: you
+description: 'Combine a chestplate and elytra on an anvil: fly while keeping your armor trim.'
+
+commands:
+  elytraarmored:
+    description: 'Manage ElytraArmored.'
+    usage: '/elytraarmored reload | info | inspect | convert [player|all]'
+    permission: elytraarmored.admin
+    aliases: [earmored]
+
+permissions:
+  elytraarmored.admin:
+    description: 'Allows reloading and inspecting ElytraArmored.'
+    default: op
+  elytraarmored.craft:
+    description: 'Allows combining and splitting armored elytras.'
+    default: true

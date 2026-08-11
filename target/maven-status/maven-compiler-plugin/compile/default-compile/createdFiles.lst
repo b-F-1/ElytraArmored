@@ -1,0 +1,7 @@
+com\example\elytraarmored\ElytraArmoredPlugin.class
+com\example\elytraarmored\CraftingListener.class
+com\example\elytraarmored\LegacyCompat$Rule.class
+com\example\elytraarmored\ElytraArmoredPlugin$Settings.class
+com\example\elytraarmored\ElytraArmoredItem.class
+com\example\elytraarmored\LegacyCompat.class
+com\example\elytraarmored\LegacyListener.class
