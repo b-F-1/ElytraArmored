@@ -54,6 +54,26 @@ This is the only way to combine and split; there is no anvil or grindstone GUI r
 matches how Teak's Tweaks works. Both operations are free — there's no GUI to charge
 experience through. Sound and particles can be turned off under `drop`.
 
+## What the combined item is
+
+It is your chestplate, unchanged, that can also glide. Nothing about the vanilla chestplate
+experience is altered:
+
+- **Its own enchantments**, working normally — Protection, Unbreaking, Mending, Thorns.
+- **The enchanted glint**, because the enchantments are really there.
+- **Its own durability bar**, starting wherever the chestplate was. The elytra's wear is not
+  copied onto it.
+- **Its own armor value, toughness and trim.**
+
+The only addition is gliding, and the only cost is that flight spends the chestplate's
+durability at one point per second of flight.
+
+> Order of operations note, in case you extend this: `ItemMeta` and the data component API
+> are two views of the same item, and writing a component rebuilds the component map from the
+> stack. Calling `setData` *after* `setItemMeta` throws the meta away — which silently dropped
+> the enchantments, the glint and the damage value. The component is applied first and the
+> meta write is always last.
+
 ## Trade-offs worth knowing
 
 **One durability bar.** The combined item is a chestplate, so flying and taking hits both

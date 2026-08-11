@@ -69,7 +69,10 @@ compatibility:
       # Used only if the stored chestplate can't be read back.
       chestplate: diamond_chestplate
       transfer-enchantments: true
-      chestplate-durability: proportional
+      # 'full' gives a vanilla chestplate experience: the recovered chestplate keeps its own
+      # durability, not the elytra's. Only set 'proportional' if you want the elytra's wear
+      # carried across, and note it applies solely to the fallback material below.
+      chestplate-durability: full
 
     # Template for an implementation that does NOT store the originals. Delete or adapt.
     # other-plugin-netherite:

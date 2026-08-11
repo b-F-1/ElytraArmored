@@ -5,6 +5,7 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Material;
+import org.bukkit.enchantments.Enchantment;
 import org.bukkit.NamespacedKey;
 import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
@@ -16,6 +17,7 @@ import org.bukkit.persistence.PersistentDataType;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Builds and dismantles the armored elytra.
@@ -76,6 +78,13 @@ public final class ElytraArmoredItem {
         ItemStack result = chestplate.clone();
         result.setAmount(1);
 
+        // ORDER MATTERS. ItemMeta and the data component API are two views of the same item,
+        // and writing a component rebuilds the component map from the stack. Calling setData
+        // *after* setItemMeta discards the meta we just wrote -- which silently dropped the
+        // chestplate's enchantments (and with them the enchanted glint) and its damage value.
+        // The component goes on first; the meta write is always last.
+        result.setData(DataComponentTypes.GLIDER);
+
         ItemMeta meta = result.getItemMeta();
         if (meta == null) {
             return null;
@@ -86,8 +95,10 @@ public final class ElytraArmoredItem {
         applyLore(meta);
         result.setItemMeta(meta);
 
-        // The component that does the actual work.
-        result.setData(DataComponentTypes.GLIDER);
+        // Belt and braces: confirm the chestplate's own enchantments and wear survived, and
+        // restore them if a future API change reorders things again.
+        restoreEnchantments(result, chestplate);
+        restoreDamage(result, chestplate);
         return result;
     }
 
@@ -103,6 +114,9 @@ public final class ElytraArmoredItem {
         ItemStack chestplate = combined.clone();
         chestplate.setAmount(1);
 
+        // Same ordering rule as combine(): touch the component first, write the meta last.
+        chestplate.unsetData(DataComponentTypes.GLIDER);
+
         ItemMeta meta = chestplate.getItemMeta();
         if (meta != null) {
             PersistentDataContainer data = meta.getPersistentDataContainer();
@@ -111,7 +125,8 @@ public final class ElytraArmoredItem {
             removeLore(meta);
             chestplate.setItemMeta(meta);
         }
-        chestplate.unsetData(DataComponentTypes.GLIDER);
+        restoreEnchantments(chestplate, combined);
+        restoreDamage(chestplate, combined);
         return chestplate;
     }
 
@@ -164,6 +179,26 @@ public final class ElytraArmoredItem {
         elytra.setItemMeta(elytraMeta);
     }
 
+
+
+    /** Re-applies any enchantment present on {@code source} that went missing on {@code target}. */
+    private void restoreEnchantments(ItemStack target, ItemStack source) {
+        for (Map.Entry<Enchantment, Integer> entry : source.getEnchantments().entrySet()) {
+            if (target.getEnchantmentLevel(entry.getKey()) != entry.getValue()) {
+                target.addUnsafeEnchantment(entry.getKey(), entry.getValue());
+            }
+        }
+    }
+
+    /** Keeps the chestplate's own wear; the item is a chestplate, so its bar is the real one. */
+    private void restoreDamage(ItemStack target, ItemStack source) {
+        if (source.getItemMeta() instanceof Damageable sourceMeta
+                && target.getItemMeta() instanceof Damageable targetMeta
+                && targetMeta.getDamage() != sourceMeta.getDamage()) {
+            targetMeta.setDamage(sourceMeta.getDamage());
+            target.setItemMeta((ItemMeta) targetMeta);
+        }
+    }
 
     // ------------------------------------------------------------------ flavour text
 

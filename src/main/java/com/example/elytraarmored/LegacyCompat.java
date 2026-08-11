@@ -214,6 +214,8 @@ public final class LegacyCompat {
             if (legacyMeta.hasDisplayName()) {
                 chestMeta.displayName(legacyMeta.displayName());
             }
+            // Only if explicitly asked for. The elytra's wear is not the chestplate's wear, and
+            // carrying it across gives a brand-new chestplate a chunk missing from its bar.
             if (rule.proportionalChestplateWear() && legacyMax > 0
                     && chestMeta instanceof Damageable chestDamageable) {
                 int chestMax = rule.chestplate().getMaxDurability();
@@ -227,6 +229,10 @@ public final class LegacyCompat {
                 // Unsafe because a chestplate may not natively accept an elytra enchantment.
                 chestplate.addUnsafeEnchantment(entry.getKey(), entry.getValue());
             }
+        }
+
+        if (fromStorage) {
+            debugItem("recovered chestplate", chestplate);
         }
 
         // The elytra that will be returned if this is ever split: a clean one carrying the
@@ -257,6 +263,15 @@ public final class LegacyCompat {
         }
 
         return items.combine(chestplate, elytra);
+    }
+
+
+    /** Logs what a decoded item actually turned out to be, so a bad migration is visible. */
+    private void debugItem(String label, ItemStack item) {
+        int damage = item.getItemMeta() instanceof Damageable d ? d.getDamage() : 0;
+        plugin.getLogger().info(label + ": " + item.getType()
+                + ", damage " + damage + "/" + item.getType().getMaxDurability()
+                + ", " + item.getEnchantments().size() + " enchantment(s)");
     }
 
     /**
