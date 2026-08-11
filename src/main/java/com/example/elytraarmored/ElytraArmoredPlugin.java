@@ -52,6 +52,8 @@ public final class ElytraArmoredPlugin extends JavaPlugin {
         legacy = new LegacyCompat(this, items);
         getServer().getPluginManager().registerEvents(new LegacyListener(this), this);
 
+        getServer().getPluginManager().registerEvents(new DurabilityListener(this, items), this);
+
         dropCraft = new DropCraftListener(this, items);
         getServer().getPluginManager().registerEvents(dropCraft, this);
         dropCraft.start();
@@ -163,6 +165,9 @@ public final class ElytraArmoredPlugin extends JavaPlugin {
             return true;
         }
         if (args.length == 1 && args[0].equalsIgnoreCase("info")) {
+            sender.sendMessage(Component.text("Unbreaking formula: "
+                    + (settings.toolUnbreakingFormula ? "tool/elytra" : "armor (vanilla chestplate)"),
+                    NamedTextColor.GRAY));
             sender.sendMessage(Component.text("Elytra wear on split: "
                     + (settings.proportionalElytraWear ? "proportional" : "preserved"),
                     NamedTextColor.GRAY));
@@ -278,6 +283,9 @@ public final class ElytraArmoredPlugin extends JavaPlugin {
         /** Lower-case material names; empty means every chestplate is allowed. */
         public final Set<String> allowedChestplates;
 
+        /** Use the elytra/tool Unbreaking formula on combined items instead of the armor one. */
+        public final boolean toolUnbreakingFormula;
+
         public final boolean dropAnvilCombine;
         public final boolean dropGrindstoneSplit;
         public final long dropCheckIntervalTicks;
@@ -286,6 +294,9 @@ public final class ElytraArmoredPlugin extends JavaPlugin {
 
         public final boolean convertOnJoin;
         public final boolean convertOnClick;
+
+        /** Verbose logging: durability rolls, conversions, decode results. */
+        public final boolean debug;
 
         public final boolean loreEnabled;
         public final String loreText;
@@ -303,6 +314,8 @@ public final class ElytraArmoredPlugin extends JavaPlugin {
             }
             allowedChestplates = allowed;
 
+            toolUnbreakingFormula = c.getBoolean("durability.tool-unbreaking-formula", true);
+
             dropAnvilCombine = c.getBoolean("drop.anvil-combine", true);
             dropGrindstoneSplit = c.getBoolean("drop.grindstone-split", true);
             dropCheckIntervalTicks = Math.max(1L, c.getLong("drop.check-interval-ticks", 5L));
@@ -311,6 +324,8 @@ public final class ElytraArmoredPlugin extends JavaPlugin {
 
             convertOnJoin = c.getBoolean("compatibility.convert-on-join", true);
             convertOnClick = c.getBoolean("compatibility.convert-on-click", true);
+
+            debug = c.getBoolean("debug", false);
 
             loreEnabled = c.getBoolean("lore.enabled", true);
             loreText = c.getString("lore.text", "Elytra Installed");

@@ -49,7 +49,8 @@ public final class LegacyCompat {
                        String chestplateFromPdc,
                        String elytraFromPdc,
                        boolean transferEnchantments,
-                       boolean proportionalChestplateWear) {
+                       boolean proportionalChestplateWear,
+                       boolean allowFallback) {
     }
 
     private final ElytraArmoredPlugin plugin;
@@ -101,7 +102,8 @@ public final class LegacyCompat {
                     chestplateFromPdc,
                     elytraFromPdc,
                     r.getBoolean("transfer-enchantments", true),
-                    "proportional".equalsIgnoreCase(r.getString("chestplate-durability", "full"))));
+                    "proportional".equalsIgnoreCase(r.getString("chestplate-durability", "full")),
+                    r.getBoolean("allow-fallback", false)));
         }
         return rules;
     }
@@ -196,10 +198,23 @@ public final class LegacyCompat {
                 stored = null; // decoded something, but not a chestplate
             }
             if (stored == null) {
-                plugin.getLogger().warning("Rule '" + rule.name() + "': could not read a "
-                        + "chestplate from " + rule.chestplateFromPdc()
-                        + (rule.chestplate() == null
-                                ? "; skipping this item." : "; falling back to the configured material."));
+                // Substituting a plain chestplate here is what produced an unenchanted item
+                // wearing the elytra's damage. Refusing is better: the player keeps a working
+                // legacy item until the decoder is fixed.
+                plugin.getLogger().severe("Rule '" + rule.name() + "': could NOT decode a "
+                        + "chestplate from " + rule.chestplateFromPdc() + ".");
+                if (key != null) {
+                    plugin.getLogger().severe("  " + describeRaw(container, key));
+                }
+                if (!rule.allowFallback()) {
+                    plugin.getLogger().severe("  Leaving this item unconverted. Send the line "
+                            + "above to have the decoder updated, or set allow-fallback: true "
+                            + "on the rule to accept a plain " + rule.chestplate() + " instead.");
+                    return null;
+                }
+                plugin.getLogger().warning("  allow-fallback is on, so a plain "
+                        + rule.chestplate() + " is being substituted. Enchantments and trim "
+                        + "from the original chestplate are lost.");
             }
         }
         if (stored == null && rule.chestplate() == null) {
@@ -266,6 +281,36 @@ public final class LegacyCompat {
     }
 
 
+    /**
+     * Describes a PDC value that failed to decode, in enough detail to identify the format:
+     * its length and the leading bytes, which is what distinguishes the common encodings.
+     */
+    private String describeRaw(PersistentDataContainer container, NamespacedKey key) {
+        if (container.has(key, PersistentDataType.BYTE_ARRAY)) {
+            byte[] bytes = container.get(key, PersistentDataType.BYTE_ARRAY);
+            if (bytes == null || bytes.length == 0) {
+                return "value at " + key + " is an empty byte array.";
+            }
+            StringBuilder head = new StringBuilder();
+            for (int i = 0; i < Math.min(12, bytes.length); i++) {
+                head.append(String.format("%02X ", bytes[i]));
+            }
+            String ascii = new String(bytes, 0, Math.min(48, bytes.length), StandardCharsets.UTF_8)
+                    .replaceAll("[^\\p{Print}]", ".");
+            return "value at " + key + " is " + bytes.length + " bytes; starts with "
+                    + head.toString().trim() + " | as text: " + ascii;
+        }
+        if (container.has(key, PersistentDataType.STRING)) {
+            String raw = container.get(key, PersistentDataType.STRING);
+            return "value at " + key + " is a string of length "
+                    + (raw == null ? 0 : raw.length()) + ": " + truncate(String.valueOf(raw));
+        }
+        if (container.has(key, PersistentDataType.TAG_CONTAINER)) {
+            return "value at " + key + " is a nested container: " + describeValue(container, key);
+        }
+        return "no value found at " + key + " (is the key spelled correctly?)";
+    }
+
     /** Logs what a decoded item actually turned out to be, so a bad migration is visible. */
     private void debugItem(String label, ItemStack item) {
         int damage = item.getItemMeta() instanceof Damageable d ? d.getDamage() : 0;
@@ -320,6 +365,20 @@ public final class LegacyCompat {
         } else {
             for (NamespacedKey key : container.getKeys()) {
                 lines.add("pdc-keys candidate: " + key + describeValue(container, key));
+                // Anything that looks like a stored item gets a decode attempt reported here,
+                // so a failure is visible before converting rather than after.
+                if (container.has(key, PersistentDataType.BYTE_ARRAY)
+                        || key.getKey().toLowerCase(Locale.ROOT).contains("storage")) {
+                    ItemStack decoded = decodeStoredItem(container, key);
+                    if (decoded == null) {
+                        lines.add("  -> DECODE FAILED. " + describeRaw(container, key));
+                    } else {
+                        int damage = decoded.getItemMeta() instanceof Damageable d ? d.getDamage() : 0;
+                        lines.add("  -> decoded: " + decoded.getType()
+                                + ", damage " + damage + "/" + decoded.getType().getMaxDurability()
+                                + ", " + decoded.getEnchantments().size() + " enchantment(s)");
+                    }
+                }
             }
         }
         return lines;

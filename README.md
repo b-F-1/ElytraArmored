@@ -66,13 +66,37 @@ experience is altered:
 - **Its own armor value, toughness and trim.**
 
 The only addition is gliding, and the only cost is that flight spends the chestplate's
-durability at one point per second of flight.
+durability at one point per second of flight — at the elytra's Unbreaking rate, not the
+slower-lasting armor one (see below).
 
 > Order of operations note, in case you extend this: `ItemMeta` and the data component API
 > are two views of the same item, and writing a component rebuilds the component map from the
 > stack. Calling `setData` *after* `setItemMeta` throws the meta away — which silently dropped
 > the enchantments, the glint and the damage value. The component is applied first and the
 > meta write is always last.
+
+## Durability and Unbreaking
+
+Minecraft has two Unbreaking formulas, and which one applies depends on the item:
+
+| | Chance a use spends durability | With Unbreaking III |
+|---|---|---|
+| Tools, and the elytra | `1/(level+1)` | 25% |
+| Armor | `0.6 + 0.4/(level+1)` | 70% |
+
+Because the combined item genuinely *is* a chestplate, vanilla applies the armor formula to
+it — correctly. But that makes it wear **2.8x faster** than the elytra it replaced, which is
+not what anyone expects from an item they fly in. (Implementations that keep the elytra as the
+base item get the tool formula for free; that's the hidden cost of the chestplate approach.)
+
+`durability.tool-unbreaking-formula` is on by default and fixes this. Vanilla has already
+rolled the armor chance by the time the plugin sees the damage, so it rolls once more, keeping
+the point with probability `tool / armor`. The two rolls compose to exactly the tool rate, so a
+combined item lasts as long as the elytra did.
+
+It applies to every source of wear, not only flight, so the item has one consistent durability
+rule rather than a rate that changes depending on whether you were gliding at the time. Turn it
+off for literal vanilla chestplate behaviour.
 
 ## Trade-offs worth knowing
 

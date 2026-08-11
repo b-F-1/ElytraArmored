@@ -16,6 +16,7 @@ import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -75,14 +76,16 @@ public final class ElytraArmoredItem {
             return null;
         }
 
+        // Snapshot what must survive BEFORE anything touches the stack. ItemMeta and the data
+        // component API are two views of the same item and writing one can rebuild the other,
+        // so rather than depend on a particular call order, the values are captured up front
+        // and re-asserted at the very end.
+        Map<Enchantment, Integer> enchantments = new LinkedHashMap<>(chestplate.getEnchantments());
+        int damage = chestplate.getItemMeta() instanceof Damageable d ? d.getDamage() : 0;
+
         ItemStack result = chestplate.clone();
         result.setAmount(1);
 
-        // ORDER MATTERS. ItemMeta and the data component API are two views of the same item,
-        // and writing a component rebuilds the component map from the stack. Calling setData
-        // *after* setItemMeta discards the meta we just wrote -- which silently dropped the
-        // chestplate's enchantments (and with them the enchanted glint) and its damage value.
-        // The component goes on first; the meta write is always last.
         result.setData(DataComponentTypes.GLIDER);
 
         ItemMeta meta = result.getItemMeta();
@@ -95,10 +98,7 @@ public final class ElytraArmoredItem {
         applyLore(meta);
         result.setItemMeta(meta);
 
-        // Belt and braces: confirm the chestplate's own enchantments and wear survived, and
-        // restore them if a future API change reorders things again.
-        restoreEnchantments(result, chestplate);
-        restoreDamage(result, chestplate);
+        enforce(result, enchantments, damage);
         return result;
     }
 
@@ -111,10 +111,12 @@ public final class ElytraArmoredItem {
         if (!isCombined(combined)) {
             return null;
         }
+        Map<Enchantment, Integer> enchantments = new LinkedHashMap<>(combined.getEnchantments());
+        int damage = combined.getItemMeta() instanceof Damageable d ? d.getDamage() : 0;
+
         ItemStack chestplate = combined.clone();
         chestplate.setAmount(1);
 
-        // Same ordering rule as combine(): touch the component first, write the meta last.
         chestplate.unsetData(DataComponentTypes.GLIDER);
 
         ItemMeta meta = chestplate.getItemMeta();
@@ -125,8 +127,8 @@ public final class ElytraArmoredItem {
             removeLore(meta);
             chestplate.setItemMeta(meta);
         }
-        restoreEnchantments(chestplate, combined);
-        restoreDamage(chestplate, combined);
+
+        enforce(chestplate, enchantments, damage);
         return chestplate;
     }
 
@@ -181,22 +183,35 @@ public final class ElytraArmoredItem {
 
 
 
-    /** Re-applies any enchantment present on {@code source} that went missing on {@code target}. */
-    private void restoreEnchantments(ItemStack target, ItemStack source) {
-        for (Map.Entry<Enchantment, Integer> entry : source.getEnchantments().entrySet()) {
-            if (target.getEnchantmentLevel(entry.getKey()) != entry.getValue()) {
-                target.addUnsafeEnchantment(entry.getKey(), entry.getValue());
+    /**
+     * Re-asserts the enchantments and damage captured before the stack was modified, and says
+     * so in the log when something had actually gone missing. Applied through ItemMeta in one
+     * write, which is the form that survives regardless of what the component write did.
+     */
+    private void enforce(ItemStack target, Map<Enchantment, Integer> enchantments, int damage) {
+        ItemMeta meta = target.getItemMeta();
+        if (meta == null) {
+            return;
+        }
+        boolean repaired = false;
+
+        for (Map.Entry<Enchantment, Integer> entry : enchantments.entrySet()) {
+            if (meta.getEnchantLevel(entry.getKey()) != entry.getValue()) {
+                // Unsafe: bypasses the "can this enchantment go on this item" check, which is
+                // what we want when carrying an elytra's enchantments onto a chestplate.
+                meta.addEnchant(entry.getKey(), entry.getValue(), true);
+                repaired = true;
             }
         }
-    }
+        if (meta instanceof Damageable damageable && damageable.getDamage() != damage) {
+            damageable.setDamage(damage);
+            repaired = true;
+        }
+        target.setItemMeta(meta);
 
-    /** Keeps the chestplate's own wear; the item is a chestplate, so its bar is the real one. */
-    private void restoreDamage(ItemStack target, ItemStack source) {
-        if (source.getItemMeta() instanceof Damageable sourceMeta
-                && target.getItemMeta() instanceof Damageable targetMeta
-                && targetMeta.getDamage() != sourceMeta.getDamage()) {
-            targetMeta.setDamage(sourceMeta.getDamage());
-            target.setItemMeta((ItemMeta) targetMeta);
+        if (repaired) {
+            plugin.getLogger().info("Re-applied enchantments/durability lost while building an "
+                    + "armored elytra (" + enchantments.size() + " enchantment(s)).");
         }
     }
 

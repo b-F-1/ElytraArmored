@@ -1,5 +1,18 @@
 # ElytraArmored configuration
 
+durability:
+  # Minecraft has TWO Unbreaking formulas:
+  #   tools/elytra -> 1/(level+1) chance to spend a durability point. Unbreaking III = 25%.
+  #   armor        -> 0.6 + 0.4/(level+1) chance.                     Unbreaking III = 70%.
+  #
+  # An elytra follows the first. A chestplate follows the second, so a combined item with
+  # Unbreaking III would wear 2.8x faster than the elytra it replaced -- vanilla doing exactly
+  # what it should, but not what a player expects from an item they fly in.
+  #
+  # With this on, the combined item uses the tool/elytra formula for every source of wear, so
+  # it lasts as long as the elytra did. Turn it off for literal vanilla chestplate behaviour.
+  tool-unbreaking-formula: true
+
 drop:
   # Throw a chestplate and an elytra onto an anvil and they merge with a clang and a burst of
   # flame. Throw the combined item onto a grindstone and it comes apart the same way.
@@ -66,8 +79,12 @@ compatibility:
       pdc-keys: ['teakstweaks:armored_elytra']
       chestplate-from-pdc: 'teakstweaks:chestplate_storage'
       elytra-from-pdc: 'teakstweaks:elytra_storage'
-      # Used only if the stored chestplate can't be read back.
-      chestplate: diamond_chestplate
+
+      # If the stored chestplate cannot be decoded, the item is left alone and the console
+      # explains why. Substituting a plain chestplate would silently discard the real
+      # enchantments and trim, so it is opt-in only:
+      #   chestplate: diamond_chestplate
+      #   allow-fallback: true
       transfer-enchantments: true
       # 'full' gives a vanilla chestplate experience: the recovered chestplate keeps its own
       # durability, not the elytra's. Only set 'proportional' if you want the elytra's wear
@@ -93,3 +110,7 @@ lore:
 # Which chestplates may be combined. Leave empty to allow all of them.
 # Example: [netherite_chestplate, diamond_chestplate]
 allowed-chestplates: []
+
+# Verbose logging: every durability roll on a combined item, plus conversion and decode
+# results. Useful when verifying the Unbreaking rate; noisy in normal play.
+debug: false
