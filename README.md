@@ -41,29 +41,18 @@ player without anything installed sees a normal trimmed chestplate that happens 
 
 ## Using it
 
-There are two ways to do each operation, and both are enabled by default.
+**Combine:** throw a chestplate and an elytra onto an anvil. They merge with an anvil clang
+and a burst of flame particles, and the result drops on top of the block.
 
-### Drop on the block
+**Split:** throw the combined item onto a grindstone. It comes apart the same way, and both
+items drop on top. The elytra comes back exactly as it went in — durability, enchantments,
+custom name and all — because the whole original item is stored inside the combined one rather
+than reconstructed from remembered fields. The flavour line is stripped from the chestplate at
+the same time, so splitting leaves no trace.
 
-Throw a chestplate and an elytra onto an anvil: they merge with an anvil clang and a burst of
-flame particles. Throw the combined item onto a grindstone and it splits back apart the same
-way. This mirrors the Teak's Tweaks workflow, so players coming from it need to learn nothing.
-
-Dropping is free — there's no GUI to charge experience through, so `anvil.level-cost` applies
-to the GUI method only. Sound and particles can be turned off under `drop`.
-
-### Use the GUI
-
-**Combine:** put a chestplate and an elytra in an anvil, take the result. Costs 4 levels by
-default. Renaming in the anvil works as usual. The combined item gets a gold
-**Elytra Installed** line in its tooltip — configurable text and colour under `lore` in
-`config.yml`, or turn it off entirely.
-
-**Split:** put the armored elytra in a grindstone. The output slot shows the chestplate;
-taking it also returns the elytra to your inventory. The elytra comes back exactly as it
-went in — durability, enchantments, custom name and all — because the whole original item
-is stored inside the combined one rather than reconstructed from remembered fields. The
-flavour line is stripped from the chestplate at the same time, so splitting leaves no trace.
+This is the only way to combine and split; there is no anvil or grindstone GUI recipe, which
+matches how Teak's Tweaks works. Both operations are free — there's no GUI to charge
+experience through. Sound and particles can be turned off under `drop`.
 
 ## Trade-offs worth knowing
 
@@ -74,7 +63,7 @@ safety margin vanilla gives an elytra. This is the honest consequence of a singl
 item, not a bug.
 
 **Elytra durability while combined.** The stored elytra doesn't wear at all while it's
-inside the chestplate. With `grindstone.elytra-durability: preserved` that makes combining
+inside the chestplate. With `drop.elytra-durability: preserved` that makes combining
 a way to park an elytra in stasis. Set it to `proportional` and the elytra returns worn to
 the same percentage as the chestplate. Neither setting can destroy it; it stops one point
 short of breaking.
@@ -115,6 +104,12 @@ the plugin gives you a way to read the answer off a real item:
 5. Hold the item and inspect again — it now reports which rule matched.
 ```
 
+> **Upgrading an existing install?** `config.yml` is never overwritten on update, so a config
+> written before these rules existed still has an empty `compatibility.rules` section and
+> nothing will convert. Delete `config.yml` and restart to regenerate it, or paste the rules
+> block below into your existing file. The plugin logs a warning at startup when no rules are
+> loaded.
+
 **A rule now ships for Teak's Tweaks**, verified against a real item. It stores both originals
 inside the elytra (`teakstweaks:chestplate_storage` / `teakstweaks:elytra_storage`), so the
 plugin recovers the actual chestplate — material, trim, enchantments and name intact — and one
@@ -150,6 +145,10 @@ compatibility:
 Every condition you set must match; ones you leave out are ignored. A rule with no conditions
 at all is refused, since it would convert every plain elytra on the server.
 
+Stored items are decoded from any of the common encodings — Bukkit's item byte format, Java
+serialization via `BukkitObjectOutputStream`, base64 of either, YAML, or a nested container of
+fields — so it doesn't matter which one the other plugin picked.
+
 If `inspect` shows a PDC key whose value doesn't print as a plain number or string — something
 like `<312 bytes; a serialized item?>` or a nested `{...}` — that key is holding a stored item.
 Point `chestplate-from-pdc` at it. The decoder accepts serialized bytes, base64, YAML, and
@@ -174,8 +173,9 @@ Alias: `/earmored`.
 
 ## Configuration
 
-- `anvil.level-cost` — experience levels charged to combine.
-- `anvil.allow-reverse-order` — accept the elytra in either anvil slot.
-- `grindstone.elytra-durability` — `preserved` or `proportional`, described above.
+- `drop.anvil-combine` / `drop.grindstone-split` — enable each operation.
+- `drop.elytra-durability` — `preserved` or `proportional`, described above.
+- `drop.sound` / `drop.particles` — the feedback on a successful merge or split.
+- `drop.check-interval-ticks` — how often loose items are polled; lower feels snappier.
 - `allowed-chestplates` — restrict which chestplates qualify; empty allows all.
 - `lore.enabled` / `lore.text` / `lore.color` — the tooltip line on combined items.

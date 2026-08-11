@@ -1,23 +1,14 @@
 # ElytraArmored configuration
 
-anvil:
-  # Combine a chestplate and an elytra by placing both in an anvil.
-  enabled: true
+drop:
+  # Throw a chestplate and an elytra onto an anvil and they merge with a clang and a burst of
+  # flame. Throw the combined item onto a grindstone and it comes apart the same way.
+  #
+  # This is the only way to combine and split; there is no anvil or grindstone GUI recipe.
+  anvil-combine: true
+  grindstone-split: true
 
-  # Experience levels charged for the combination.
-  level-cost: 4
-
-  # Vanilla anvils treat the left slot as the base item. With this on, chestplate-then-elytra
-  # and elytra-then-chestplate both work. Turn off to require the chestplate on the left.
-  allow-reverse-order: true
-
-grindstone:
-  # Split an armored elytra back into its two items by placing it in a grindstone.
-  # Both items are returned; the grindstone's single output slot shows the chestplate,
-  # and the elytra goes straight to your inventory when you take it.
-  enabled: true
-
-  # What durability the elytra comes back with:
+  # What durability the elytra comes back with when you split one:
   #   preserved    - exactly as it went in
   #   proportional - worn to the same percentage as the combined chestplate
   #
@@ -25,18 +16,6 @@ grindstone:
   # 'preserved' that means combining is a way to keep an elytra in stasis. 'proportional'
   # closes that off. Neither can destroy the elytra; it stops one point short.
   elytra-durability: preserved
-
-drop:
-  # The Teak's Tweaks style workflow: throw a chestplate and an elytra onto an anvil and they
-  # merge with a clang and a burst of flame. Throw the combined item onto a grindstone and it
-  # comes apart the same way.
-  #
-  # This runs alongside the anvil and grindstone GUIs, it doesn't replace them. Both work.
-  anvil-combine: true
-  grindstone-split: true
-
-  # Dropping onto the block is free -- there's no GUI to charge experience through, so
-  # anvil.level-cost applies to the GUI method only.
 
   sound: true
   particles: true

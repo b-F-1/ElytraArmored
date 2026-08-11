@@ -50,20 +50,25 @@ public final class ElytraArmoredPlugin extends JavaPlugin {
         items = new ElytraArmoredItem(this);
         rules = LegacyCompat.loadRules(this);
         legacy = new LegacyCompat(this, items);
-        getServer().getPluginManager().registerEvents(new CraftingListener(this, items), this);
         getServer().getPluginManager().registerEvents(new LegacyListener(this), this);
 
         dropCraft = new DropCraftListener(this, items);
         getServer().getPluginManager().registerEvents(dropCraft, this);
         dropCraft.start();
 
-        if (!rules.isEmpty()) {
-            getLogger().info("Loaded " + rules.size() + " compatibility rule(s) for other "
-                    + "armored elytra implementations.");
+        if (rules.isEmpty()) {
+            getLogger().warning("No compatibility rules are configured, so legacy armored "
+                    + "elytras from other plugins will NOT be converted.");
+            getLogger().warning("Note that config.yml is never overwritten on update. If you "
+                    + "installed this plugin before the rules existed, your config still has "
+                    + "an empty 'compatibility.rules' section -- delete config.yml and restart "
+                    + "to regenerate it, or copy the rules block from the README.");
+        } else {
+            getLogger().info("Loaded " + rules.size() + " compatibility rule(s): " + ruleNames());
         }
 
-        getLogger().info("ElytraArmored enabled (anvil: " + settings.anvilEnabled
-                + ", grindstone: " + settings.grindstoneEnabled + ").");
+        getLogger().info("ElytraArmored enabled (combine on anvil: " + settings.dropAnvilCombine
+                + ", split on grindstone: " + settings.dropGrindstoneSplit + ").");
     }
 
     @Override
@@ -87,6 +92,14 @@ public final class ElytraArmoredPlugin extends JavaPlugin {
 
     public List<LegacyCompat.Rule> rules() {
         return rules;
+    }
+
+    private String ruleNames() {
+        List<String> names = new ArrayList<>();
+        for (LegacyCompat.Rule rule : rules) {
+            names.add(rule.name());
+        }
+        return String.join(", ", names);
     }
 
     /**
@@ -150,15 +163,11 @@ public final class ElytraArmoredPlugin extends JavaPlugin {
             return true;
         }
         if (args.length == 1 && args[0].equalsIgnoreCase("info")) {
-            sender.sendMessage(Component.text("Anvil combining: " + settings.anvilEnabled
-                    + " (cost " + settings.anvilLevelCost + " levels)", NamedTextColor.GRAY));
-            sender.sendMessage(Component.text("Grindstone splitting: " + settings.grindstoneEnabled,
-                    NamedTextColor.GRAY));
             sender.sendMessage(Component.text("Elytra wear on split: "
                     + (settings.proportionalElytraWear ? "proportional" : "preserved"),
                     NamedTextColor.GRAY));
-            sender.sendMessage(Component.text("Drop on anvil: " + settings.dropAnvilCombine
-                    + ", drop on grindstone: " + settings.dropGrindstoneSplit, NamedTextColor.GRAY));
+            sender.sendMessage(Component.text("Combine on anvil: " + settings.dropAnvilCombine
+                    + ", split on grindstone: " + settings.dropGrindstoneSplit, NamedTextColor.GRAY));
             sender.sendMessage(Component.text("Lore line: "
                     + (settings.loreEnabled ? "'" + settings.loreText + "'" : "disabled"),
                     NamedTextColor.GRAY));
@@ -211,7 +220,14 @@ public final class ElytraArmoredPlugin extends JavaPlugin {
             }
             int count = convertInventory(target);
             sender.sendMessage(Component.text("Converted " + count + " item(s) for "
-                    + target.getName() + ".", NamedTextColor.GREEN));
+                    + target.getName() + ".", count > 0 ? NamedTextColor.GREEN : NamedTextColor.YELLOW));
+            if (count == 0) {
+                sender.sendMessage(Component.text(rules.isEmpty()
+                        ? "No compatibility rules are loaded. Check config.yml -- it is not "
+                                + "overwritten on update, so it may predate the rules."
+                        : rules.size() + " rule(s) loaded but nothing matched. Hold the item and "
+                                + "run /" + label + " inspect to see why.", NamedTextColor.YELLOW));
+            }
             return true;
         }
 
@@ -221,13 +237,42 @@ public final class ElytraArmoredPlugin extends JavaPlugin {
         return true;
     }
 
+    /**
+     * Without this, Bukkit's default completer suggests online player names for every argument,
+     * which is why the console was autofilling usernames.
+     */
+    @Override
+    public List<String> onTabComplete(@NotNull CommandSender sender, @NotNull Command command,
+                                      @NotNull String alias, @NotNull String[] args) {
+        if (args.length == 1) {
+            return prefixed(args[0], List.of("reload", "info", "inspect", "convert"));
+        }
+        if (args.length == 2 && args[0].equalsIgnoreCase("convert")) {
+            List<String> options = new ArrayList<>();
+            options.add("all");
+            for (Player online : getServer().getOnlinePlayers()) {
+                options.add(online.getName());
+            }
+            return prefixed(args[1], options);
+        }
+        // Explicitly empty rather than null: returning null hands control back to the default
+        // completer, which is the behaviour being fixed here.
+        return List.of();
+    }
+
+    private static List<String> prefixed(String input, List<String> candidates) {
+        String lower = input.toLowerCase(Locale.ROOT);
+        List<String> out = new ArrayList<>();
+        for (String candidate : candidates) {
+            if (candidate.toLowerCase(Locale.ROOT).startsWith(lower)) {
+                out.add(candidate);
+            }
+        }
+        return out;
+    }
+
     /** Immutable snapshot of config.yml. */
     public static final class Settings {
-        public final boolean anvilEnabled;
-        public final int anvilLevelCost;
-        public final boolean allowReverseOrder;
-
-        public final boolean grindstoneEnabled;
         public final boolean proportionalElytraWear;
 
         /** Lower-case material names; empty means every chestplate is allowed. */
@@ -247,13 +292,10 @@ public final class ElytraArmoredPlugin extends JavaPlugin {
         public final TextColor loreColor;
 
         private Settings(FileConfiguration c) {
-            anvilEnabled = c.getBoolean("anvil.enabled", true);
-            anvilLevelCost = Math.max(0, c.getInt("anvil.level-cost", 4));
-            allowReverseOrder = c.getBoolean("anvil.allow-reverse-order", true);
-
-            grindstoneEnabled = c.getBoolean("grindstone.enabled", true);
+            // Falls back to the old grindstone.* key so an existing config keeps its setting.
             proportionalElytraWear = "proportional".equalsIgnoreCase(
-                    c.getString("grindstone.elytra-durability", "preserved"));
+                    c.getString("drop.elytra-durability",
+                            c.getString("grindstone.elytra-durability", "preserved")));
 
             Set<String> allowed = new HashSet<>();
             for (String name : c.getStringList("allowed-chestplates")) {

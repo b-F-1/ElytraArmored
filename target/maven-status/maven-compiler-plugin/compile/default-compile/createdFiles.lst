@@ -1,5 +1,4 @@
 com\example\elytraarmored\ElytraArmoredPlugin.class
-com\example\elytraarmored\CraftingListener.class
 com\example\elytraarmored\DropCraftListener.class
 com\example\elytraarmored\LegacyCompat$Rule.class
 com\example\elytraarmored\DropCraftListener$1.class

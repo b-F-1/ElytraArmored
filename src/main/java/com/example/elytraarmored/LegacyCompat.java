@@ -13,6 +13,11 @@ import org.bukkit.inventory.meta.Damageable;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.util.io.BukkitObjectInputStream;
+
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 
 import java.util.ArrayList;
 import java.util.Base64;
@@ -364,34 +369,34 @@ public final class LegacyCompat {
         if (!container.getKeys().contains(key)) {
             return null;
         }
-        // Raw serialized bytes.
+        // Raw serialized bytes. There are two common encodings and they are not compatible,
+        // so both are tried: Bukkit's own item byte format, and Java serialization via
+        // BukkitObjectOutputStream (which is bulkier -- a few hundred bytes for one item).
         if (container.has(key, PersistentDataType.BYTE_ARRAY)) {
             byte[] bytes = container.get(key, PersistentDataType.BYTE_ARRAY);
             if (bytes != null && bytes.length > 0) {
                 try {
                     return ItemStack.deserializeBytes(bytes);
                 } catch (RuntimeException ignored) {
-                    // Fall through to the other strategies.
+                    // Not that format; try the next.
+                }
+                ItemStack fromStream = fromBukkitObjectStream(bytes);
+                if (fromStream != null) {
+                    return fromStream;
+                }
+                // Some plugins store the YAML or base64 text as raw bytes.
+                ItemStack fromText = fromText(new String(bytes, StandardCharsets.UTF_8));
+                if (fromText != null) {
+                    return fromText;
                 }
             }
         }
-        // A string: either serialized YAML, base64 of the bytes above, or just a material name.
+        // A string: serialized YAML, base64 of either byte format, or just a material name.
         if (container.has(key, PersistentDataType.STRING)) {
             String raw = container.get(key, PersistentDataType.STRING);
-            if (raw != null && !raw.isBlank()) {
-                ItemStack fromYaml = fromYaml(raw);
-                if (fromYaml != null) {
-                    return fromYaml;
-                }
-                try {
-                    return ItemStack.deserializeBytes(Base64.getDecoder().decode(raw));
-                } catch (RuntimeException ignored) {
-                    // Not base64 either.
-                }
-                Material material = matchMaterial(raw);
-                if (material != null) {
-                    return new ItemStack(material);
-                }
+            ItemStack decoded = fromText(raw);
+            if (decoded != null) {
+                return decoded;
             }
         }
         // A nested container describing the item field by field.
@@ -429,6 +434,51 @@ public final class LegacyCompat {
             }
         }
         return item;
+    }
+
+    /** Java-serialized ItemStack (or its serialized Map form), as written by BukkitObjectOutputStream. */
+    private ItemStack fromBukkitObjectStream(byte[] bytes) {
+        try (BukkitObjectInputStream in =
+                     new BukkitObjectInputStream(new ByteArrayInputStream(bytes))) {
+            Object read = in.readObject();
+            if (read instanceof ItemStack item) {
+                return item;
+            }
+            if (read instanceof Map<?, ?> map) {
+                @SuppressWarnings("unchecked")
+                Map<String, Object> typed = (Map<String, Object>) map;
+                return ItemStack.deserialize(typed);
+            }
+        } catch (IOException | ClassNotFoundException | RuntimeException ignored) {
+            // Not this format.
+        }
+        return null;
+    }
+
+    /** Tries every text encoding in turn: YAML, base64 of either byte format, material name. */
+    private ItemStack fromText(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        ItemStack yaml = fromYaml(raw);
+        if (yaml != null) {
+            return yaml;
+        }
+        try {
+            byte[] decoded = Base64.getDecoder().decode(raw.trim());
+            try {
+                return ItemStack.deserializeBytes(decoded);
+            } catch (RuntimeException ignored) {
+                ItemStack stream = fromBukkitObjectStream(decoded);
+                if (stream != null) {
+                    return stream;
+                }
+            }
+        } catch (IllegalArgumentException ignored) {
+            // Not base64.
+        }
+        Material material = matchMaterial(raw);
+        return material == null ? null : new ItemStack(material);
     }
 
     private ItemStack fromYaml(String raw) {
