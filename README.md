@@ -41,6 +41,19 @@ player without anything installed sees a normal trimmed chestplate that happens 
 
 ## Using it
 
+There are two ways to do each operation, and both are enabled by default.
+
+### Drop on the block
+
+Throw a chestplate and an elytra onto an anvil: they merge with an anvil clang and a burst of
+flame particles. Throw the combined item onto a grindstone and it splits back apart the same
+way. This mirrors the Teak's Tweaks workflow, so players coming from it need to learn nothing.
+
+Dropping is free — there's no GUI to charge experience through, so `anvil.level-cost` applies
+to the GUI method only. Sound and particles can be turned off under `drop`.
+
+### Use the GUI
+
 **Combine:** put a chestplate and an elytra in an anvil, take the result. Costs 4 levels by
 default. Renaming in the anvil works as usual. The combined item gets a gold
 **Elytra Installed** line in its tooltip — configurable text and colour under `lore` in
@@ -102,7 +115,25 @@ the plugin gives you a way to read the answer off a real item:
 5. Hold the item and inspect again — it now reports which rule matched.
 ```
 
-A rule looks like this:
+**A rule now ships for Teak's Tweaks**, verified against a real item. It stores both originals
+inside the elytra (`teakstweaks:chestplate_storage` / `teakstweaks:elytra_storage`), so the
+plugin recovers the actual chestplate — material, trim, enchantments and name intact — and one
+rule covers every armor tier:
+
+```yaml
+compatibility:
+  rules:
+    teaks-tweaks:
+      material: ELYTRA
+      pdc-keys: ['teakstweaks:armored_elytra']
+      chestplate-from-pdc: 'teakstweaks:chestplate_storage'
+      elytra-from-pdc: 'teakstweaks:elytra_storage'
+      chestplate: diamond_chestplate      # fallback if storage can't be read
+      chestplate-durability: proportional
+```
+
+For an implementation that does *not* store the originals, name a fixed material instead and
+write one rule per tier:
 
 ```yaml
 compatibility:
@@ -117,9 +148,12 @@ compatibility:
 ```
 
 Every condition you set must match; ones you leave out are ignored. A rule with no conditions
-at all is refused, since it would convert every plain elytra on the server. Because each rule
-names the chestplate it produces, write one per tier, distinguished by whatever the other
-implementation varies.
+at all is refused, since it would convert every plain elytra on the server.
+
+If `inspect` shows a PDC key whose value doesn't print as a plain number or string — something
+like `<312 bytes; a serialized item?>` or a nested `{...}` — that key is holding a stored item.
+Point `chestplate-from-pdc` at it. The decoder accepts serialized bytes, base64, YAML, and
+field-by-field containers, so it doesn't matter which form the other plugin chose.
 
 The commented example in `config.yml` has correct option names but **placeholder values** —
 verify them with `inspect` rather than copying blind.

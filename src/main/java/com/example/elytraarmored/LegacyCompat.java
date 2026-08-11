@@ -5,6 +5,8 @@ import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.configuration.InvalidConfigurationException;
+import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.Damageable;
@@ -13,6 +15,7 @@ import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
 
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -38,6 +41,8 @@ public final class LegacyCompat {
                        String nameContains,
                        String loreContains,
                        Material chestplate,
+                       String chestplateFromPdc,
+                       String elytraFromPdc,
                        boolean transferEnchantments,
                        boolean proportionalChestplateWear) {
     }
@@ -64,9 +69,19 @@ public final class LegacyCompat {
             }
             Material material = matchMaterial(r.getString("material", "ELYTRA"));
             Material chestplate = matchMaterial(r.getString("chestplate", ""));
-            if (chestplate == null || !ElytraArmoredItem.isChestplate(new ItemStack(chestplate))) {
+            String chestplateFromPdc = emptyToNull(r.getString("chestplate-from-pdc"));
+            String elytraFromPdc = emptyToNull(r.getString("elytra-from-pdc"));
+
+            // 'chestplate' is the fallback when nothing can be read from storage; one or the
+            // other must be present or the rule can't produce anything.
+            if (chestplate != null && !ElytraArmoredItem.isChestplate(new ItemStack(chestplate))) {
                 plugin.getLogger().warning("Compatibility rule '" + key
-                        + "' has a missing or invalid 'chestplate'; skipping it.");
+                        + "' has an invalid 'chestplate'; skipping it.");
+                continue;
+            }
+            if (chestplate == null && chestplateFromPdc == null) {
+                plugin.getLogger().warning("Compatibility rule '" + key
+                        + "' needs either 'chestplate' or 'chestplate-from-pdc'; skipping it.");
                 continue;
             }
             Integer cmd = r.contains("custom-model-data") ? r.getInt("custom-model-data") : null;
@@ -78,6 +93,8 @@ public final class LegacyCompat {
                     emptyToNull(r.getString("name-contains")),
                     emptyToNull(r.getString("lore-contains")),
                     chestplate,
+                    chestplateFromPdc,
+                    elytraFromPdc,
                     r.getBoolean("transfer-enchantments", true),
                     "proportional".equalsIgnoreCase(r.getString("chestplate-durability", "full"))));
         }
@@ -159,9 +176,36 @@ public final class LegacyCompat {
         int legacyDamage = legacyMeta instanceof Damageable damageable ? damageable.getDamage() : 0;
         int legacyMax = legacy.getType().getMaxDurability();
 
-        ItemStack chestplate = new ItemStack(rule.chestplate());
+        PersistentDataContainer container = legacyMeta.getPersistentDataContainer();
+
+        // Prefer the chestplate the other plugin stashed away: it carries the real material,
+        // trim, enchantments and custom name, so one rule covers every armor tier and nobody
+        // loses a trim in the migration.
+        ItemStack stored = null;
+        if (rule.chestplateFromPdc() != null) {
+            NamespacedKey key = parseKey(rule.chestplateFromPdc());
+            if (key != null) {
+                stored = decodeStoredItem(container, key);
+            }
+            if (stored != null && !ElytraArmoredItem.isChestplate(stored)) {
+                stored = null; // decoded something, but not a chestplate
+            }
+            if (stored == null) {
+                plugin.getLogger().warning("Rule '" + rule.name() + "': could not read a "
+                        + "chestplate from " + rule.chestplateFromPdc()
+                        + (rule.chestplate() == null
+                                ? "; skipping this item." : "; falling back to the configured material."));
+            }
+        }
+        if (stored == null && rule.chestplate() == null) {
+            return null;
+        }
+
+        boolean fromStorage = stored != null;
+        ItemStack chestplate = fromStorage ? stored.clone() : new ItemStack(rule.chestplate());
+        chestplate.setAmount(1);
         ItemMeta chestMeta = chestplate.getItemMeta();
-        if (chestMeta != null) {
+        if (chestMeta != null && !fromStorage) {
             if (legacyMeta.hasDisplayName()) {
                 chestMeta.displayName(legacyMeta.displayName());
             }
@@ -173,7 +217,7 @@ public final class LegacyCompat {
             }
             chestplate.setItemMeta(chestMeta);
         }
-        if (rule.transferEnchantments()) {
+        if (rule.transferEnchantments() && !fromStorage) {
             for (Map.Entry<Enchantment, Integer> entry : legacy.getEnchantments().entrySet()) {
                 // Unsafe because a chestplate may not natively accept an elytra enchantment.
                 chestplate.addUnsafeEnchantment(entry.getKey(), entry.getValue());
@@ -182,7 +226,22 @@ public final class LegacyCompat {
 
         // The elytra that will be returned if this is ever split: a clean one carrying the
         // legacy item's wear and enchantments, with the other plugin's markers left behind.
-        ItemStack elytra = new ItemStack(Material.ELYTRA);
+        ItemStack elytra = null;
+        if (rule.elytraFromPdc() != null) {
+            NamespacedKey key = parseKey(rule.elytraFromPdc());
+            if (key != null) {
+                ItemStack decoded = decodeStoredItem(container, key);
+                if (decoded != null && ElytraArmoredItem.isElytra(decoded)) {
+                    elytra = decoded.clone();
+                    elytra.setAmount(1);
+                }
+            }
+        }
+        if (elytra != null) {
+            return items.combine(chestplate, elytra);
+        }
+
+        elytra = new ItemStack(Material.ELYTRA);
         ItemMeta elytraMeta = elytra.getItemMeta();
         if (elytraMeta instanceof Damageable elytraDamageable && legacyMax > 0) {
             elytraDamageable.setDamage(Math.min(legacyDamage, Material.ELYTRA.getMaxDurability() - 1));
@@ -246,13 +305,14 @@ public final class LegacyCompat {
         return lines;
     }
 
-    /** Best-effort peek at a PDC value without knowing its declared type. */
+    /**
+     * Best-effort peek at a PDC value without knowing its declared type. Probes every type,
+     * not just the common three — a key whose value doesn't print is exactly the key most
+     * likely to be holding the interesting data.
+     */
     private String describeValue(PersistentDataContainer container, NamespacedKey key) {
         if (container.has(key, PersistentDataType.STRING)) {
-            String value = container.get(key, PersistentDataType.STRING);
-            if (value != null) {
-                return " = " + (value.length() > 40 ? value.substring(0, 40) + "..." : value);
-            }
+            return " = " + truncate(String.valueOf(container.get(key, PersistentDataType.STRING)));
         }
         if (container.has(key, PersistentDataType.INTEGER)) {
             return " = " + container.get(key, PersistentDataType.INTEGER);
@@ -260,7 +320,134 @@ public final class LegacyCompat {
         if (container.has(key, PersistentDataType.BYTE)) {
             return " = " + container.get(key, PersistentDataType.BYTE);
         }
-        return "";
+        if (container.has(key, PersistentDataType.BOOLEAN)) {
+            return " = " + container.get(key, PersistentDataType.BOOLEAN);
+        }
+        if (container.has(key, PersistentDataType.LONG)) {
+            return " = " + container.get(key, PersistentDataType.LONG);
+        }
+        if (container.has(key, PersistentDataType.DOUBLE)) {
+            return " = " + container.get(key, PersistentDataType.DOUBLE);
+        }
+        if (container.has(key, PersistentDataType.BYTE_ARRAY)) {
+            byte[] bytes = container.get(key, PersistentDataType.BYTE_ARRAY);
+            return " = <" + (bytes == null ? 0 : bytes.length) + " bytes; a serialized item?>";
+        }
+        if (container.has(key, PersistentDataType.TAG_CONTAINER)) {
+            PersistentDataContainer nested = container.get(key, PersistentDataType.TAG_CONTAINER);
+            if (nested == null) {
+                return " = <empty container>";
+            }
+            StringBuilder sb = new StringBuilder(" = {");
+            boolean first = true;
+            for (NamespacedKey inner : nested.getKeys()) {
+                if (!first) {
+                    sb.append(", ");
+                }
+                sb.append(inner.getKey()).append(describeValue(nested, inner));
+                first = false;
+            }
+            return sb.append("}").toString();
+        }
+        return " = <present, unrecognised type>";
+    }
+
+    private static String truncate(String value) {
+        return value.length() > 60 ? value.substring(0, 60) + "..." : value;
+    }
+
+    /**
+     * Pulls a real ItemStack out of a foreign PDC entry. Implementations store items in
+     * several different ways, so each is tried in turn rather than assuming one.
+     */
+    public ItemStack decodeStoredItem(PersistentDataContainer container, NamespacedKey key) {
+        if (!container.getKeys().contains(key)) {
+            return null;
+        }
+        // Raw serialized bytes.
+        if (container.has(key, PersistentDataType.BYTE_ARRAY)) {
+            byte[] bytes = container.get(key, PersistentDataType.BYTE_ARRAY);
+            if (bytes != null && bytes.length > 0) {
+                try {
+                    return ItemStack.deserializeBytes(bytes);
+                } catch (RuntimeException ignored) {
+                    // Fall through to the other strategies.
+                }
+            }
+        }
+        // A string: either serialized YAML, base64 of the bytes above, or just a material name.
+        if (container.has(key, PersistentDataType.STRING)) {
+            String raw = container.get(key, PersistentDataType.STRING);
+            if (raw != null && !raw.isBlank()) {
+                ItemStack fromYaml = fromYaml(raw);
+                if (fromYaml != null) {
+                    return fromYaml;
+                }
+                try {
+                    return ItemStack.deserializeBytes(Base64.getDecoder().decode(raw));
+                } catch (RuntimeException ignored) {
+                    // Not base64 either.
+                }
+                Material material = matchMaterial(raw);
+                if (material != null) {
+                    return new ItemStack(material);
+                }
+            }
+        }
+        // A nested container describing the item field by field.
+        if (container.has(key, PersistentDataType.TAG_CONTAINER)) {
+            PersistentDataContainer nested = container.get(key, PersistentDataType.TAG_CONTAINER);
+            if (nested != null) {
+                return fromNested(nested);
+            }
+        }
+        return null;
+    }
+
+    /** Reads a field-by-field representation, accepting the usual names for the type field. */
+    private ItemStack fromNested(PersistentDataContainer nested) {
+        Material material = null;
+        for (NamespacedKey inner : nested.getKeys()) {
+            String field = inner.getKey().toLowerCase(Locale.ROOT);
+            if ((field.equals("material") || field.equals("type") || field.equals("id"))
+                    && nested.has(inner, PersistentDataType.STRING)) {
+                material = matchMaterial(nested.get(inner, PersistentDataType.STRING));
+            }
+        }
+        if (material == null) {
+            return null;
+        }
+        ItemStack item = new ItemStack(material);
+        for (NamespacedKey inner : nested.getKeys()) {
+            if (inner.getKey().toLowerCase(Locale.ROOT).equals("damage")
+                    && nested.has(inner, PersistentDataType.INTEGER)) {
+                Integer damage = nested.get(inner, PersistentDataType.INTEGER);
+                if (damage != null && item.getItemMeta() instanceof Damageable meta) {
+                    meta.setDamage(Math.min(damage, Math.max(0, material.getMaxDurability() - 1)));
+                    item.setItemMeta(meta);
+                }
+            }
+        }
+        return item;
+    }
+
+    private ItemStack fromYaml(String raw) {
+        if (!raw.contains(":")) {
+            return null;
+        }
+        YamlConfiguration yaml = new YamlConfiguration();
+        try {
+            yaml.loadFromString(raw);
+        } catch (InvalidConfigurationException | RuntimeException ignored) {
+            return null;
+        }
+        for (String key : yaml.getKeys(false)) {
+            ItemStack item = yaml.getItemStack(key);
+            if (item != null) {
+                return item;
+            }
+        }
+        return null;
     }
 
     /** True if the key exists under any type; avoids needing to know the type in advance. */

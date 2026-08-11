@@ -26,6 +26,26 @@ grindstone:
   # closes that off. Neither can destroy the elytra; it stops one point short.
   elytra-durability: preserved
 
+drop:
+  # The Teak's Tweaks style workflow: throw a chestplate and an elytra onto an anvil and they
+  # merge with a clang and a burst of flame. Throw the combined item onto a grindstone and it
+  # comes apart the same way.
+  #
+  # This runs alongside the anvil and grindstone GUIs, it doesn't replace them. Both work.
+  anvil-combine: true
+  grindstone-split: true
+
+  # Dropping onto the block is free -- there's no GUI to charge experience through, so
+  # anvil.level-cost applies to the GUI method only.
+
+  sound: true
+  particles: true
+
+  # How often loose items are checked, in ticks. Only items that could possibly combine are
+  # tracked (elytras, chestplates), so this list is normally empty and the cost is nil.
+  # Lower feels snappier; 5 is about a quarter second.
+  check-interval-ticks: 5
+
 compatibility:
   # Recognise armored elytras made by OTHER implementations (Teak's Tweaks, Vanilla Tweaks,
   # the pim16aap2 plugin, datapacks, ...) and rebuild them as this plugin's version. This is
@@ -53,26 +73,31 @@ compatibility:
   # Every condition you set must match. Conditions you leave out are ignored. A rule with no
   # conditions at all is refused, since it would convert every plain elytra on the server.
   #
-  # Because each rule names the chestplate it produces, write one rule per tier, distinguished
-  # by whatever the implementation varies (custom model data, name, or lore).
-  rules: {}
+  # If the other plugin stores the original items inside the combined one (look for PDC keys
+  # with names like '..._storage'), point 'chestplate-from-pdc' at that key. The real
+  # chestplate is then recovered with its material, trim, enchantments and name intact, and a
+  # single rule covers every armor tier. Otherwise, name a fixed 'chestplate' material and
+  # write one rule per tier.
 
-  # Example -- the option names are correct, but the VALUES are placeholders. Verify them with
-  # /elytraarmored inspect before using this; do not copy it in blind.
-  #
-  # rules:
-  #   teaks-netherite:
-  #     material: ELYTRA
-  #     pdc-keys: ['teakstweaks:armored_elytra']
-  #     name-contains: 'Netherite'
-  #     chestplate: netherite_chestplate
-  #     transfer-enchantments: true
-  #     chestplate-durability: full        # or 'proportional' to carry the wear across
-  #   teaks-diamond:
-  #     material: ELYTRA
-  #     pdc-keys: ['teakstweaks:armored_elytra']
-  #     name-contains: 'Diamond'
-  #     chestplate: diamond_chestplate
+  rules:
+    # Teak's Tweaks. Verified against a real item: it stores both originals inside the
+    # elytra, so this one rule handles every tier and preserves armor trims.
+    teaks-tweaks:
+      material: ELYTRA
+      pdc-keys: ['teakstweaks:armored_elytra']
+      chestplate-from-pdc: 'teakstweaks:chestplate_storage'
+      elytra-from-pdc: 'teakstweaks:elytra_storage'
+      # Used only if the stored chestplate can't be read back.
+      chestplate: diamond_chestplate
+      transfer-enchantments: true
+      chestplate-durability: proportional
+
+    # Template for an implementation that does NOT store the originals. Delete or adapt.
+    # other-plugin-netherite:
+    #   material: ELYTRA
+    #   pdc-keys: ['someplugin:armored_elytra']
+    #   name-contains: 'Netherite'
+    #   chestplate: netherite_chestplate
 
 lore:
   # A flavour line added to the combined item's tooltip, and removed again when it's split.

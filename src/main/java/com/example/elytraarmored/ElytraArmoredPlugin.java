@@ -27,6 +27,7 @@ public final class ElytraArmoredPlugin extends JavaPlugin {
     private Settings settings;
     private ElytraArmoredItem items;
     private LegacyCompat legacy;
+    private DropCraftListener dropCraft;
     private List<LegacyCompat.Rule> rules = new ArrayList<>();
 
     @Override
@@ -52,6 +53,10 @@ public final class ElytraArmoredPlugin extends JavaPlugin {
         getServer().getPluginManager().registerEvents(new CraftingListener(this, items), this);
         getServer().getPluginManager().registerEvents(new LegacyListener(this), this);
 
+        dropCraft = new DropCraftListener(this, items);
+        getServer().getPluginManager().registerEvents(dropCraft, this);
+        dropCraft.start();
+
         if (!rules.isEmpty()) {
             getLogger().info("Loaded " + rules.size() + " compatibility rule(s) for other "
                     + "armored elytra implementations.");
@@ -59,6 +64,13 @@ public final class ElytraArmoredPlugin extends JavaPlugin {
 
         getLogger().info("ElytraArmored enabled (anvil: " + settings.anvilEnabled
                 + ", grindstone: " + settings.grindstoneEnabled + ").");
+    }
+
+    @Override
+    public void onDisable() {
+        if (dropCraft != null) {
+            dropCraft.stop();
+        }
     }
 
     public Settings settings() {
@@ -130,6 +142,9 @@ public final class ElytraArmoredPlugin extends JavaPlugin {
             reloadConfig();
             settings = Settings.from(getConfig());
             rules = LegacyCompat.loadRules(this);
+            if (dropCraft != null) {
+                dropCraft.start();
+            }
             sender.sendMessage(Component.text("ElytraArmored config reloaded ("
                     + rules.size() + " compatibility rule(s)).", NamedTextColor.GREEN));
             return true;
@@ -142,6 +157,8 @@ public final class ElytraArmoredPlugin extends JavaPlugin {
             sender.sendMessage(Component.text("Elytra wear on split: "
                     + (settings.proportionalElytraWear ? "proportional" : "preserved"),
                     NamedTextColor.GRAY));
+            sender.sendMessage(Component.text("Drop on anvil: " + settings.dropAnvilCombine
+                    + ", drop on grindstone: " + settings.dropGrindstoneSplit, NamedTextColor.GRAY));
             sender.sendMessage(Component.text("Lore line: "
                     + (settings.loreEnabled ? "'" + settings.loreText + "'" : "disabled"),
                     NamedTextColor.GRAY));
@@ -216,6 +233,12 @@ public final class ElytraArmoredPlugin extends JavaPlugin {
         /** Lower-case material names; empty means every chestplate is allowed. */
         public final Set<String> allowedChestplates;
 
+        public final boolean dropAnvilCombine;
+        public final boolean dropGrindstoneSplit;
+        public final long dropCheckIntervalTicks;
+        public final boolean dropSound;
+        public final boolean dropParticles;
+
         public final boolean convertOnJoin;
         public final boolean convertOnClick;
 
@@ -237,6 +260,12 @@ public final class ElytraArmoredPlugin extends JavaPlugin {
                 allowed.add(name.toLowerCase(Locale.ROOT));
             }
             allowedChestplates = allowed;
+
+            dropAnvilCombine = c.getBoolean("drop.anvil-combine", true);
+            dropGrindstoneSplit = c.getBoolean("drop.grindstone-split", true);
+            dropCheckIntervalTicks = Math.max(1L, c.getLong("drop.check-interval-ticks", 5L));
+            dropSound = c.getBoolean("drop.sound", true);
+            dropParticles = c.getBoolean("drop.particles", true);
 
             convertOnJoin = c.getBoolean("compatibility.convert-on-join", true);
             convertOnClick = c.getBoolean("compatibility.convert-on-click", true);
